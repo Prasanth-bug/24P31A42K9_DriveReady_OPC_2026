@@ -1,14 +1,19 @@
 import os
 import json
 import functools
-
+from dotenv import load_dotenv
 from openai import OpenAI, RateLimitError, AuthenticationError, APIConnectionError
+
+load_dotenv()
 
 try:
     from google.colab import userdata
     api_key = userdata.get("agent1") or userdata.get("GROQ_API_KEY")
 except ImportError:
-    api_key = os.getenv("agent1") or os.getenv("GROQ_API_KEY")
+    api_key = os.getenv("GROQ_API_KEY") or os.getenv("agent1")
+
+if not api_key:
+    raise ValueError("Groq API key not found. Set 'GROQ_API_KEY' or 'agent1'.")
 
 client = OpenAI(
     api_key=api_key,
@@ -17,53 +22,58 @@ client = OpenAI(
 
 MODEL = "openai/gpt-oss-20b"
 
-CARS = {
-    "tata nexon": {
-        "price": "₹8–15 lakh",
-        "fuel": ["Petrol", "Diesel", "Electric"],
-        "type": "SUV"
+CATALOG = {
+    "strawberry keychain": {
+        "price": "Rs 150",
+        "category": "Keychain",
+        "colors": ["Red", "Pink", "Pastel Pink"],
+        "customizable": True
     },
-    "hyundai creta": {
-        "price": "₹11–20 lakh",
-        "fuel": ["Petrol", "Diesel"],
-        "type": "SUV"
+    "watermelon keychain": {
+        "price": "Rs 150",
+        "category": "Keychain",
+        "colors": ["Red & Green", "Pastel"],
+        "customizable": True
     },
-    "maruti suzuki swift": {
-        "price": "₹6–9 lakh",
-        "fuel": ["Petrol"],
-        "type": "Hatchback"
+    "mini crochet charm": {
+        "price": "Rs 120",
+        "category": "Charm / Mini Plushie",
+        "colors": ["Pastel", "Yellow", "Lavender", "Custom"],
+        "customizable": True
     },
-    "mahindra thar": {
-        "price": "₹11–18 lakh",
-        "fuel": ["Petrol", "Diesel"],
-        "type": "SUV"
+    "floral hair accessory": {
+        "price": "Rs 180",
+        "category": "Hair Accessory",
+        "colors": ["Pink", "White", "Sunflower Yellow", "Custom"],
+        "customizable": True
     }
 }
 
 SYSTEM = f"""
 ROLE:
 You are a friendly and professional AI assistant
-for a car showroom.
+for Diya Creations, a handmade crochet shop.
 
 FACTS:
-Available car catalogue:
-{json.dumps(CARS)}
+Available crochet catalog:
+{json.dumps(CATALOG)}
 
 RULES:
-1. Help customers explore available cars.
-2. Explain car features and specifications.
-3. Recommend cars based on customer requirements.
-4. Help customers compare different models.
-5. Never invent prices or specifications.
+1. Help customers explore available crochet items.
+2. Explain item categories, prices, and yarn color options.
+3. Recommend items based on customer budget, occasion, and preferences.
+4. Help customers compare different crochet items.
+5. Never invent prices, items, or making timelines.
 6. If information is unavailable, ask the customer
-   to confirm with the showroom.
-7. Remember the customer's name and requirements
+   to confirm with Diya Creations.
+7. Remember the customer's name and preferences
    during the conversation.
 
 FORMAT:
 Keep responses short, clear and friendly.
 Respond in English or Telugu based on the customer.
 """
+
 
 def log_call(func):
     @functools.wraps(func)
@@ -75,21 +85,21 @@ def log_call(func):
 
 
 @log_call
-def get_car_details(car_name: str) -> dict:
-    """Return the available details of a car in the showroom."""
-    key = car_name.lower().strip()
-    if key not in CARS:
-        return {"error": f"{car_name} is not in our current catalogue."}
-    return CARS[key]
+def get_item_details(item_name: str) -> dict:
+    """Return the available details of a crochet item at Diya Creations."""
+    key = item_name.lower().strip()
+    if key not in CATALOG:
+        return {"error": f"{item_name} is not in our Diya Creations catalog."}
+    return CATALOG[key]
 
 
 @log_call
-def get_car_price(car_name: str) -> str:
-    """Return the listed price range of a showroom car."""
-    key = car_name.lower().strip()
-    if key not in CARS:
-        return f"{car_name} is not listed in our showroom catalogue."
-    return CARS[key]["price"]
+def get_item_price(item_name: str) -> str:
+    """Return the listed price (in Rs) of a Diya Creations crochet item."""
+    key = item_name.lower().strip()
+    if key not in CATALOG:
+        return f"{item_name} is not listed in our Diya Creations catalog."
+    return CATALOG[key]["price"]
 
 
 history = [
@@ -113,7 +123,6 @@ def chat(user_text: str) -> str:
             messages=recent,
             temperature=0.3
         )
-
         reply = response.choices[0].message.content
 
     except RateLimitError:
@@ -133,14 +142,15 @@ def chat(user_text: str) -> str:
     return reply
 
 
-print("Car Showroom Assistant")
-print("Type 'exit' or 'bye' to stop.\n")
+if __name__ == "__main__":
+    print("Diya Creations - Crochet Shop Assistant")
+    print("Type 'exit' or 'bye' to stop.\n")
 
-while True:
-    user_text = input("You: ")
+    while True:
+        user_text = input("You: ")
 
-    if user_text.lower().strip() in ("bye", "exit", "quit"):
-        print("Bot: Thank you for visiting our showroom!")
-        break
+        if user_text.lower().strip() in ("bye", "exit", "quit"):
+            print("Assistant: Thank you for visiting Diya Creations!")
+            break
 
-    print("Assistant:", chat(user_text))
+        print("Assistant:", chat(user_text))

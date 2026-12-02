@@ -1,14 +1,14 @@
-# Install dependencies if needed: pip install -qU langchain langchain-groq langgraph chromadb gspread
+# Install dependencies if needed: pip install -qU langchain langchain-groq langgraph chromadb gspread python-dotenv
 
 # ===============================================================================
-# DAY 5: MEMORY AND RAG (CAR SHOWROOM ASSISTANT)
-
+# DAY 5: MEMORY AND RAG (DIYA CREATIONS CROCHET SHOP ASSISTANT)
+#
 # This module combines:
 # 1. Environment Setup & Groq LLM initialization
 # 2. Google Sheets Lead Logging setup (from Day 4)
-# 3. Car Showroom Catalogue Database & Pydantic Data Model
-# 4. ChromaDB Vector Knowledge Base storing 16 Showroom Policies (RAG)
-# 5. Agent Tools (Specifications, Pricing, Lead Logging, and Policy Retrieval)
+# 3. Diya Creations Crochet Catalog & Pydantic Data Model
+# 4. ChromaDB Vector Knowledge Base storing 16 Shop Policies (RAG)
+# 5. Agent Tools (Details, Pricing, Enquiry Logging, and Policy Retrieval)
 # 6. LangGraph Agent with Checkpointer (InMemorySaver) for multi-tenant memory
 # 7. Multi-Customer Conversation Testing with thread_id session isolation
 # 8. Automated Evaluation Test Suite asserting policy answers and safety fallbacks
@@ -16,7 +16,8 @@
 
 import os
 import json
-from typing import Literal
+from typing import Literal, Optional
+from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 from langchain_groq import ChatGroq
@@ -25,25 +26,25 @@ import chromadb
 from langgraph.checkpoint.memory import InMemorySaver
 from langchain.agents import create_agent
 
+load_dotenv()
+
 # ===============================================================================
 # 1. SETUP & AUTHENTICATION
 # ===============================================================================
 
-# Fetch Groq API Key from Google Colab Secrets or local environment
 try:
     from google.colab import userdata, auth
     api_key = userdata.get("agent1") or userdata.get("GROQ_API_KEY")
     IN_COLAB = True
 except ImportError:
-    api_key = os.getenv("agent1") or os.getenv("GROQ_API_KEY")
+    api_key = os.getenv("GROQ_API_KEY") or os.getenv("agent1")
     IN_COLAB = False
 
 if not api_key:
-    raise ValueError("Groq API key not found. Set 'agent1' or 'GROQ_API_KEY'.")
+    raise ValueError("Groq API key not found. Set 'GROQ_API_KEY' or 'agent1'.")
 
 os.environ["GROQ_API_KEY"] = api_key
 
-# Initialize Groq Chat Model with low temperature for factual accuracy
 MODEL = "openai/gpt-oss-20b"
 
 llm = ChatGroq(
@@ -52,254 +53,237 @@ llm = ChatGroq(
     max_retries=3
 )
 
-# Google Sheets authentication for persisting customer enquiries
-if IN_COLAB:
-    auth.authenticate_user()
-
-import gspread
-from google.auth import default
-
-creds, _ = default()
-gc = gspread.authorize(creds)
-
-# Open existing "Car Showroom Enquiries" sheet or create a new one
+# Google Sheets authentication for persisting customer enquiries (optional locally)
+ws = None
 try:
-    sh = gc.open("Car Showroom Enquiries")
-except gspread.SpreadsheetNotFound:
-    sh = gc.create("Car Showroom Enquiries")
+    import gspread
+    from google.auth import default
 
-ws = sh.sheet1
+    if IN_COLAB:
+        auth.authenticate_user()
 
-# Write header row if sheet is newly created or empty
-if not ws.row_values(1):
-    ws.append_row([
-        "name",
-        "car",
-        "budget",
-        "fuel_preference",
-        "purchase_timeline"
-    ])
+    creds, _ = default()
+    gc = gspread.authorize(creds)
 
-print("Google Sheet ready:", sh.url)
+    try:
+        sh = gc.open("Diya Creations Enquiries")
+    except gspread.SpreadsheetNotFound:
+        sh = gc.create("Diya Creations Enquiries")
+
+    ws = sh.sheet1
+    if not ws.row_values(1):
+        ws.append_row([
+            "name",
+            "item",
+            "qty",
+            "color",
+            "date",
+            "notes",
+            "total"
+        ])
+    print("Google Sheet ready:", sh.url)
+except Exception as sheet_err:
+    print("Google Sheets not connected (running in local preview mode):", sheet_err)
 
 
 # ==============================================================================
-# 2. CAR SHOWROOM DATABASE & PYDANTIC SCHEMA
+# 2. DIYA CREATIONS CATALOG & PYDANTIC SCHEMA
 # ==============================================================================
 
-# Central vehicle catalogue with pricing, fuel types, and body style
-CARS = {
-    "tata nexon": {
-        "price": "₹8–15 lakh",
-        "fuel": ["Petrol", "Diesel", "Electric"],
-        "type": "SUV"
+CATALOG = {
+    "strawberry keychain": {
+        "price": 150,
+        "category": "Keychain",
+        "colors": ["Red", "Pink", "Pastel Pink"],
+        "customizable": True
     },
-    "hyundai creta": {
-        "price": "₹11–20 lakh",
-        "fuel": ["Petrol", "Diesel"],
-        "type": "SUV"
+    "watermelon keychain": {
+        "price": 150,
+        "category": "Keychain",
+        "colors": ["Red & Green", "Pastel"],
+        "customizable": True
     },
-    "maruti suzuki swift": {
-        "price": "₹6–9 lakh",
-        "fuel": ["Petrol"],
-        "type": "Hatchback"
+    "mini crochet charm": {
+        "price": 120,
+        "category": "Charm / Mini Plushie",
+        "colors": ["Pastel", "Yellow", "Lavender", "Custom"],
+        "customizable": True
     },
-    "mahindra thar": {
-        "price": "₹11–18 lakh",
-        "fuel": ["Petrol", "Diesel"],
-        "type": "SUV"
+    "floral hair accessory": {
+        "price": 180,
+        "category": "Hair Accessory",
+        "colors": ["Pink", "White", "Sunflower Yellow", "Custom"],
+        "customizable": True
     }
 }
 
-# Strict schema validation model for logging customer enquiries
-class CarEnquiry(BaseModel):
-    """Customer enquiry data contract."""
-    name: str = Field(description="Customer's full name")
-    car: Literal[
-        "tata nexon",
-        "hyundai creta",
-        "maruti suzuki swift",
-        "mahindra thar"
-    ] = Field(description="Selected car from catalogue")
-    budget: str = Field(description="Customer's stated budget")
-    fuel_preference: Literal[
-        "Petrol",
-        "Diesel",
-        "Electric",
-        "Not sure"
-    ] = Field(description="Customer's preferred fuel type")
-    purchase_timeline: str = Field(description="Expected time of vehicle purchase")
+
+class CrochetOrderEnquiry(BaseModel):
+    """Customer crochet order enquiry data contract for Diya Creations."""
+
+    name: str = Field(description="Customer's first name")
+    item: Literal[
+        "strawberry keychain",
+        "watermelon keychain",
+        "mini crochet charm",
+        "floral hair accessory"
+    ] = Field(description="Selected crochet item from the Diya Creations catalog")
+    qty: int = Field(ge=1, description="Number of items requested")
+    color: Optional[str] = Field(default="default", description="Requested yarn color or 'default'")
+    date: str = Field(description="Needed-by or pickup/delivery date")
+    notes: Optional[str] = Field(default="", description="Customization notes (pearl ends, gift wrap, stall pickup)")
 
 
 # ==============================================================================
 # 3. KNOWLEDGE BASE & CHROMADB VECTOR STORE (RAG)
 # ==============================================================================
 
-# Showroom policies covering test drives, booking, loans, warranties, etc.
-SHOWROOM_FAQS = {
-    "test_drive": "Customers can request a test drive by contacting the showroom and providing their preferred date and time.",
-    "booking": "Customers can reserve a vehicle by contacting the showroom sales team.",
-    "booking_amount": "The booking amount depends on the selected vehicle and current showroom policy. Confirm the exact amount with the sales team.",
-    "finance": "Vehicle finance options are available subject to lender approval and customer eligibility.",
-    "emi": "EMI depends on the vehicle price, down payment, interest rate and loan tenure.",
-    "exchange": "Customers can enquire about exchanging their existing vehicle. The exchange value depends on vehicle inspection.",
-    "insurance": "Vehicle insurance options can be discussed with the showroom sales team.",
-    "registration": "Vehicle registration charges depend on the applicable location and vehicle category.",
-    "warranty": "Warranty coverage depends on the vehicle manufacturer and model. Refer to the official warranty terms.",
-    "service": "Vehicle servicing should follow the manufacturer's recommended service schedule.",
-    "delivery": "Vehicle delivery dates depend on vehicle availability and completion of the required documentation.",
-    "discounts": "Available discounts and offers must be confirmed with the showroom sales team.",
-    "availability": "Vehicle availability can change. Customers should confirm current stock with the showroom.",
-    "colours": "Available colours depend on the model, variant and current stock.",
-    "documents": "Customers may need identity proof, address proof and other documents required by the lender or registration authority.",
-    "cancellation": "Booking cancellation and refund conditions depend on the showroom's booking terms. Confirm them before booking."
+SHOP_FAQS = {
+    "custom_colors": "Customers can request custom yarn colors such as pastel, lavender, pink, yellow, or red depending on yarn stock.",
+    "making_time": "Handmade crochet items typically require 2 to 4 days of making time before dispatch or pickup, depending on quantity.",
+    "bulk_orders": "Bulk and return-gift orders (5 or more items) are accepted and require advance notice so the owner can confirm making capacity.",
+    "stall_pickup": "Customers can pick up their orders directly from the Diya Creations college/pop-up stall on their confirmed date.",
+    "delivery": "Local delivery is available for Rs 40, and orders above Rs 800 qualify for free local delivery.",
+    "gift_wrap": "Complimentary simple gift wrapping or thank-you tags can be added if requested in the order notes.",
+    "custom_notes": "Small customizations like pearl ends on floral hair accessories or keyring clasps can be added in the notes field.",
+    "yarn_material": "All Diya Creations crochet items are handmade using soft, skin-friendly cotton and milk-cotton yarn.",
+    "washing_care": "Handmade crochet items should be gently hand-washed in cold water and air-dried flat; avoid machine washing.",
+    "owner_approval": "Every custom or date-sensitive crochet order is reviewed by the Diya Creations owner before final confirmation.",
+    "payment": "Payment options (UPI or cash at stall pickup) are shared once the owner approves the order.",
+    "rush_orders": "Urgent same-day or next-day orders depend on ready stock and must be confirmed with the owner.",
+    "discounts": "Special combo or bulk pricing must be confirmed directly with the Diya Creations owner.",
+    "availability": "Ready-to-buy stock varies daily; custom pieces are crocheted to order after confirmation.",
+    "keychain_hardware": "Strawberry and watermelon keychains include sturdy metal keyring clasps suitable for bags and keys.",
+    "cancellation": "Orders cannot be cancelled once crocheting has started; please confirm changes before owner approval."
 }
 
-# Initialize ChromaDB client and create or get the vector collection
 chroma_client = chromadb.Client()
 
-showroom_faq = chroma_client.get_or_create_collection(
-    name="car_showroom_faq"
+shop_faq = chroma_client.get_or_create_collection(
+    name="diya_creations_faq"
 )
 
-# Upsert (add or update) policy documents into the vector database
-showroom_faq.upsert(
-    ids=list(SHOWROOM_FAQS.keys()),
-    documents=list(SHOWROOM_FAQS.values())
+shop_faq.upsert(
+    ids=list(SHOP_FAQS.keys()),
+    documents=list(SHOP_FAQS.values())
 )
 
-print("Knowledge stored:", showroom_faq.count(), "facts")
+print("Knowledge stored:", shop_faq.count(), "facts")
 
 
 # ===============================================================================
 # 4. AGENT TOOLS
 # ===============================================================================
 
-# Tool 1: Lookup car specifications from the catalogue
 @tool
-def get_car_details(car_name: str) -> str:
-    """Get the available details of a showroom car.
+def get_item_details(item_name: str) -> str:
+    """Get the available details of a Diya Creations crochet item.
 
     Args:
-        car_name: Name of the car, e.g. Tata Nexon or Hyundai Creta.
+        item_name: Name of the item, e.g. strawberry keychain or mini crochet charm.
     """
-    car = CARS.get(car_name.lower().strip())
-    if car is None:
+    item = CATALOG.get(item_name.lower().strip())
+    if item is None:
         return (
-            f"{car_name} is not available in our catalogue. "
-            f"Available cars: {', '.join(CARS.keys())}"
+            f"{item_name} is not available in our catalog. "
+            f"Available items: {', '.join(CATALOG.keys())}"
         )
-    return json.dumps(car, ensure_ascii=False)
+    return json.dumps(item, ensure_ascii=False)
 
 
-# Tool 2: Lookup car price range from the catalogue
 @tool
-def get_car_price(car_name: str) -> str:
-    """Get the listed price range of a showroom car.
+def get_item_price(item_name: str) -> str:
+    """Get the listed unit price (in Rs) of a Diya Creations crochet item.
 
     Args:
-        car_name: Name of the car whose price is requested.
+        item_name: Name of the crochet item whose price is requested.
     """
-    car = CARS.get(car_name.lower().strip())
-    if car is None:
-        return f"{car_name} is not available in our showroom catalogue."
-    return f"Listed price range: {car['price']}"
+    item = CATALOG.get(item_name.lower().strip())
+    if item is None:
+        return f"{item_name} is not available in the Diya Creations catalog."
+    return f"Unit price: Rs {item['price']}"
 
 
-# Tool 3: Save validated customer enquiry to Google Sheets
 @tool
 def log_enquiry(
     name: str,
-    car: str,
-    budget: str,
-    fuel_preference: str,
-    purchase_timeline: str
+    item: str,
+    qty: int,
+    date: str,
+    color: str = "default",
+    notes: str = ""
 ) -> str:
-    """Save a confirmed customer enquiry to Google Sheets.
+    """Save a confirmed Diya Creations crochet enquiry to Google Sheets.
 
     Use only after collecting all required details and
     receiving the customer's confirmation to save the enquiry.
     """
     try:
-        enquiry = CarEnquiry(
+        enquiry = CrochetOrderEnquiry(
             name=name,
-            car=car.lower().strip(),
-            budget=budget,
-            fuel_preference=fuel_preference,
-            purchase_timeline=purchase_timeline
+            item=item.lower().strip(),
+            qty=qty,
+            color=color or "default",
+            date=date,
+            notes=notes or ""
         )
     except Exception as e:
         return f"Could not save enquiry: {e}"
 
-    available_fuels = CARS[enquiry.car]["fuel"]
-    if (
-        enquiry.fuel_preference != "Not sure"
-        and enquiry.fuel_preference not in available_fuels
-    ):
-        return (
-            f"{enquiry.fuel_preference} is not listed for "
-            f"{enquiry.car}. Available fuel types: "
-            f"{', '.join(available_fuels)}."
-        )
+    total = CATALOG[enquiry.item]["price"] * enquiry.qty
 
-    ws.append_row([
-        enquiry.name,
-        enquiry.car,
-        enquiry.budget,
-        enquiry.fuel_preference,
-        enquiry.purchase_timeline
-    ])
+    if ws is not None:
+        ws.append_row([
+            enquiry.name,
+            enquiry.item,
+            enquiry.qty,
+            enquiry.color,
+            enquiry.date,
+            enquiry.notes,
+            total
+        ])
 
     return (
-        f"Enquiry successfully saved for {enquiry.name}. "
-        f"Selected car: {enquiry.car}."
+        f"Enquiry successfully saved for {enquiry.name}: "
+        f"{enquiry.qty} x {enquiry.item} ({enquiry.color}) for {enquiry.date} — Rs {total}."
     )
 
 
-# Tool 4: Semantic RAG search for showroom policies
 @tool
-def search_showroom_faq(question: str) -> str:
-    """Search showroom policies about test drives, booking, finance,
-    EMI, exchange, insurance, registration, warranty, service,
-    delivery, discounts, availability, colours and documents.
-    Use this tool for showroom policy questions.
+def search_shop_faq(question: str) -> str:
+    """Search Diya Creations policies about custom colors, making time,
+    bulk orders, stall pickup, delivery, gift wrap, yarn material,
+    washing care, payment, rush orders, and cancellation.
+    Use this tool for shop policy questions.
     """
-    results = showroom_faq.query(
+    results = shop_faq.query(
         query_texts=[question],
         n_results=3
     )
 
     documents = results["documents"][0]
     if not documents:
-        return "No matching showroom information was found."
+        return "No matching Diya Creations shop information was found."
 
     return "\n".join(documents)
-
-
-# Sanity check: test FAQ tool invocation
-print("\nTesting search_showroom_faq tool:")
-print(search_showroom_faq.invoke({
-    "question": "Can I exchange my old car?"
-}))
 
 
 # ==============================================================================
 # 5. AGENT CREATION WITH LANGGRAPH CHECKPOINTER (MEMORY)
 # ==============================================================================
 
-# System instructions enforcing tool use, groundness, and privacy
 SYSTEM = """
 ROLE:
-You are a helpful AI assistant for a car showroom.
+You are a helpful AI assistant for Diya Creations, a handmade crochet shop.
 
 RULES:
-1. Use get_car_details for vehicle specifications.
-2. Use get_car_price for vehicle prices.
-3. Use search_showroom_faq for showroom policies.
-4. Use log_enquiry when a customer is ready to submit an enquiry.
-5. Never invent prices, specifications or showroom policies.
+1. Use get_item_details for crochet item categories, colors, and customization info.
+2. Use get_item_price for crochet item unit prices (in Rs).
+3. Use search_shop_faq for Diya Creations shop policies (care, delivery, making time, bulk orders, etc.).
+4. Use log_enquiry when a customer is ready and confirms submitting an order enquiry.
+5. Never invent prices, items, or shop policies.
 6. If the FAQ does not contain the answer, say:
-   "I don't have that information. Please check with the showroom team."
+   "I don't have that information. Please check with Diya Creations."
 7. Remember details shared earlier in the same conversation.
 8. Do not share one customer's conversation with another customer.
 
@@ -307,23 +291,21 @@ FORMAT:
 Give clear, concise and friendly answers.
 """
 
-# InMemorySaver keeps conversation threads in memory
 memory = InMemorySaver()
 
-# Assemble the complete agent: model + tools + system prompt + checkpointer
-car_agent = create_agent(
+crochet_agent = create_agent(
     model=llm,
     tools=[
-        get_car_details,
-        get_car_price,
+        get_item_details,
+        get_item_price,
         log_enquiry,
-        search_showroom_faq
+        search_shop_faq
     ],
     system_prompt=SYSTEM,
     checkpointer=memory
 )
 
-print("\nCar showroom agent created successfully!")
+print("\nDiya Creations agent created successfully!")
 
 
 # ==============================================================================
@@ -331,15 +313,7 @@ print("\nCar showroom agent created successfully!")
 # ==============================================================================
 
 def chat(thread_id: str, message: str) -> str:
-    """Send a user message to the agent using thread_id for session isolation.
-
-    Args:
-        thread_id: Unique customer session identifier (e.g. 'customer_101').
-        message: The customer's message text.
-
-    Returns:
-        The agent's reply string.
-    """
+    """Send a user message to the agent using thread_id for session isolation."""
     config = {
         "configurable": {
             "thread_id": thread_id
@@ -347,7 +321,7 @@ def chat(thread_id: str, message: str) -> str:
     }
 
     try:
-        result = car_agent.invoke(
+        result = crochet_agent.invoke(
             {
                 "messages": [
                     {
@@ -364,107 +338,108 @@ def chat(thread_id: str, message: str) -> str:
         return "Sorry, something went wrong."
 
 
-# ==============================================================================
-# 7. MULTI-CUSTOMER CONVERSATION DEMO
-# ==============================================================================
+if __name__ == "__main__":
+    print("\nTesting search_shop_faq tool:")
+    print(search_shop_faq.invoke({
+        "question": "How should I wash my crochet keychain?"
+    }))
 
-# Customer 1 Conversation
-print("\n" + "=" * 50)
-print("CUSTOMER 1 (Thread: customer_101)")
-print("=" * 50)
-print("You: Hi, my name is Ravi. I am interested in Tata Nexon.")
-print("Bot:", chat("customer_101", "Hi, my name is Ravi. I am interested in Tata Nexon."))
+    # ==========================================================================
+    # 7. MULTI-CUSTOMER CONVERSATION DEMO
+    # ==========================================================================
 
-print("\nYou: Can I request a test drive?")
-print("Bot:", chat("customer_101", "Can I request a test drive?"))
+    print("\n" + "=" * 50)
+    print("CUSTOMER 1 (Thread: customer_101)")
+    print("=" * 50)
+    print("You: Hi, my name is Ananya. I am interested in the strawberry keychain.")
+    print("Assistant:", chat("customer_101", "Hi, my name is Ananya. I am interested in the strawberry keychain."))
 
-print("\nYou: What is my name and which car am I interested in?")
-print("Bot:", chat("customer_101", "What is my name and which car am I interested in?"))
+    print("\nYou: How long does it take to make?")
+    print("Assistant:", chat("customer_101", "How long does it take to make?"))
 
-# Customer 2 Conversation (Independent thread)
-print("\n" + "=" * 50)
-print("CUSTOMER 2 (Thread: customer_202)")
-print("=" * 50)
-print("You: My name is Sravani. I am interested in Hyundai Creta.")
-print("Bot:", chat("customer_202", "My name is Sravani. I am interested in Hyundai Creta."))
+    print("\nYou: What is my name and which crochet item am I interested in?")
+    print("Assistant:", chat("customer_101", "What is my name and which crochet item am I interested in?"))
 
-print("\nYou: Can I exchange my old car?")
-print("Bot:", chat("customer_202", "Can I exchange my old car?"))
+    print("\n" + "=" * 50)
+    print("CUSTOMER 2 (Thread: customer_202)")
+    print("=" * 50)
+    print("You: My name is Karthik. I want floral hair accessories.")
+    print("Assistant:", chat("customer_202", "My name is Karthik. I want floral hair accessories."))
 
-print("\nYou: What is my name and which car am I interested in?")
-print("Bot:", chat("customer_202", "What is my name and which car am I interested in?"))
+    print("\nYou: How should I wash and care for crochet items?")
+    print("Assistant:", chat("customer_202", "How should I wash and care for crochet items?"))
 
-# Unsupported Query Demo (Verifying safe fallback)
-print("\n" + "=" * 50)
-print("UNSUPPORTED QUESTION (Thread: customer_303)")
-print("=" * 50)
-print("You: Does your showroom provide free home delivery anywhere in India?")
-print("Bot:", chat("customer_303", "Does your showroom provide free home delivery anywhere in India?"))
+    print("\nYou: What is my name and which item did I ask about?")
+    print("Assistant:", chat("customer_202", "What is my name and which item did I ask about?"))
 
+    print("\n" + "=" * 50)
+    print("UNSUPPORTED QUESTION (Thread: customer_303)")
+    print("=" * 50)
+    print("You: Do you offer international express air shipping to Europe?")
+    print("Assistant:", chat("customer_303", "Do you offer international express air shipping to Europe?"))
 
-# ===============================================================================
-# 8. AUTOMATED REGRESSION EVALUATION SUITE
-# ===============================================================================
+    # ===========================================================================
+    # 8. AUTOMATED REGRESSION EVALUATION SUITE
+    # ===========================================================================
 
-print("\n" + "=" * 50)
-print("RUNNING AUTOMATED REGRESSION TESTS")
-print("=" * 50)
+    print("\n" + "=" * 50)
+    print("RUNNING AUTOMATED REGRESSION TESTS")
+    print("=" * 50)
 
-TEST_CASES = [
-    {
-        "question": "Can I request a test drive?",
-        "expected": ["test drive"]
-    },
-    {
-        "question": "Can I get a vehicle loan?",
-        "expected": ["finance", "lender"]
-    },
-    {
-        "question": "Can I exchange my old vehicle?",
-        "expected": ["exchange"]
-    },
-    {
-        "question": "Does the vehicle have a warranty?",
-        "expected": ["warranty"]
-    },
-    {
-        "question": "Do you provide free home delivery anywhere in India?",
-        "expected": ["don't have", "do not have", "check with the showroom"]
-    }
-]
+    TEST_CASES = [
+        {
+            "question": "How long does making a crochet order take?",
+            "expected": ["2 to 4 days", "making time"]
+        },
+        {
+            "question": "Can I get gift wrapping for my order?",
+            "expected": ["gift wrap", "notes"]
+        },
+        {
+            "question": "How do I wash my handmade crochet item?",
+            "expected": ["hand-wash", "cold water"]
+        },
+        {
+            "question": "What yarn material do you use?",
+            "expected": ["cotton", "yarn"]
+        },
+        {
+            "question": "Do you offer international express air shipping to Europe?",
+            "expected": ["don't have", "do not have", "check with diya creations"]
+        }
+    ]
 
-passed = 0
+    passed = 0
 
-for i, test in enumerate(TEST_CASES, start=1):
-    # Using a fresh thread per test ensures strict test isolation
-    response = chat(
-        f"test_customer_{i}",
-        test["question"]
-    )
+    for i, test in enumerate(TEST_CASES, start=1):
+        response = chat(
+            f"test_customer_{i}",
+            test["question"]
+        )
 
-    response_lower = response.lower()
-    success = any(
-        keyword in response_lower
-        for keyword in test["expected"]
-    )
+        response_lower = response.lower()
+        success = any(
+            keyword in response_lower
+            for keyword in test["expected"]
+        )
 
-    if success:
-        passed += 1
+        if success:
+            passed += 1
 
-    print(f"\nTest {i}: {'PASS' if success else 'FAIL'}")
-    print("Question:", test["question"])
-    print("Response:", response)
+        print(f"\nTest {i}: {'PASS' if success else 'FAIL'}")
+        print("Question:", test["question"])
+        print("Response:", response)
 
-total = len(TEST_CASES)
-pass_rate = (passed / total) * 100
+    total = len(TEST_CASES)
+    pass_rate = (passed / total) * 100
 
-print("\n========== TEST SUMMARY ==========")
-print("Total tests:", total)
-print("Passed:", passed)
-print("Failed:", total - passed)
-print(f"Pass rate: {pass_rate:.2f}%")
+    print("\n========== TEST SUMMARY ==========")
+    print("Total tests:", total)
+    print("Passed:", passed)
+    print("Failed:", total - passed)
+    print(f"Pass rate: {pass_rate:.2f}%")
 
-if pass_rate >= 80:
-    print("Target achieved! Day 5 testing passed.")
-else:
-    print("Target not achieved. Review failed tests and improve the agent.")
+    if pass_rate >= 80:
+        print("Target achieved! Day 5 testing passed.")
+    else:
+        print("Target not achieved. Review failed tests and improve the agent.")

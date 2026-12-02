@@ -1,71 +1,77 @@
-# Install dependencies if needed: pip install -qU langchain langchain-groq
+# Install dependencies if needed: pip install -qU langchain langchain-groq python-dotenv
 
 import os
 import csv
 import json
-import functools
+from dotenv import load_dotenv
 
 from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.output_parsers import StrOutputParser
 
+load_dotenv()
+
 # ==================================================
-# 1. YOUR BUSINESS: CAR SHOWROOM SYSTEM PROMPT
+# 1. YOUR BUSINESS: DIYA CREATIONS CROCHET SHOP
 # ==================================================
 
 try:
     from google.colab import userdata
     api_key = userdata.get("agent1") or userdata.get("GROQ_API_KEY")
 except ImportError:
-    api_key = os.getenv("agent1") or os.getenv("GROQ_API_KEY")
+    api_key = os.getenv("GROQ_API_KEY") or os.getenv("agent1")
 
 if not api_key:
-    raise ValueError("Groq API key not found. Set 'agent1' or 'GROQ_API_KEY'.")
+    raise ValueError("Groq API key not found. Set 'GROQ_API_KEY' or 'agent1'.")
 
 os.environ["GROQ_API_KEY"] = api_key
 
 MODEL = "openai/gpt-oss-20b"
 
-CARS = {
-    "tata nexon": {
-        "price": "₹8–15 lakh",
-        "fuel": ["Petrol", "Diesel", "Electric"],
-        "type": "SUV"
+CATALOG = {
+    "strawberry keychain": {
+        "price": "Rs 150",
+        "category": "Keychain",
+        "colors": ["Red", "Pink", "Pastel Pink"],
+        "customizable": True
     },
-    "hyundai creta": {
-        "price": "₹11–20 lakh",
-        "fuel": ["Petrol", "Diesel"],
-        "type": "SUV"
+    "watermelon keychain": {
+        "price": "Rs 150",
+        "category": "Keychain",
+        "colors": ["Red & Green", "Pastel"],
+        "customizable": True
     },
-    "maruti suzuki swift": {
-        "price": "₹6–9 lakh",
-        "fuel": ["Petrol"],
-        "type": "Hatchback"
+    "mini crochet charm": {
+        "price": "Rs 120",
+        "category": "Charm / Mini Plushie",
+        "colors": ["Pastel", "Yellow", "Lavender", "Custom"],
+        "customizable": True
     },
-    "mahindra thar": {
-        "price": "₹11–18 lakh",
-        "fuel": ["Petrol", "Diesel"],
-        "type": "SUV"
+    "floral hair accessory": {
+        "price": "Rs 180",
+        "category": "Hair Accessory",
+        "colors": ["Pink", "White", "Sunflower Yellow", "Custom"],
+        "customizable": True
     }
 }
 
 SYSTEM = """
 ROLE:
 You are a friendly and professional AI assistant
-for a car showroom.
+for Diya Creations, a handmade crochet shop.
 
 FACTS:
-Available car catalogue: {car_catalogue}
+Available crochet catalog: {shop_catalog}
 
 RULES:
-1. Help customers explore available cars.
-2. Explain prices, fuel types and vehicle types.
-3. Recommend cars based on customer requirements.
-4. Compare available models.
-5. Never invent prices or specifications.
-6. If a car is unavailable, ask the customer to
-   confirm with the showroom.
-7. Remember the customer's name and requirements.
+1. Help customers explore available handmade crochet items.
+2. Explain prices (in Rs), categories, and yarn color options.
+3. Recommend items based on customer budget and occasion.
+4. Compare available crochet items.
+5. Never invent prices, items, or yarn colors not listed.
+6. If an item is unavailable, ask the customer to
+   confirm with Diya Creations.
+7. Remember the customer's name and preferences.
 8. Respond in English or Telugu based on the customer.
 
 {extra_rule}
@@ -77,6 +83,7 @@ Keep responses short, clear and friendly.
 # ==================================================
 # 2. CREATE LANGCHAIN CHAIN
 # ==================================================
+
 
 def create_chain(temperature, extra_rule=""):
     llm = ChatGroq(
@@ -91,27 +98,28 @@ def create_chain(temperature, extra_rule=""):
     ])
 
     prompt = prompt.partial(
-        car_catalogue=json.dumps(CARS),
+        shop_catalog=json.dumps(CATALOG),
         extra_rule=extra_rule
     )
 
     return prompt | llm | StrOutputParser()
+
 
 # ==================================================
 # 3. YOUR TESTS: CREATE tests.csv
 # ==================================================
 
 TEST_CASES = [
-    ["What is the price of Tata Nexon?", "8–15"],
-    ["Tell me about Hyundai Creta.", "creta"],
-    ["Which car is an electric SUV?", "nexon"],
-    ["What is the price of Maruti Swift?", "6–9"],
-    ["Tell me about Mahindra Thar.", "thar"],
-    ["Which cars have diesel fuel?", "diesel"],
-    ["Which car is a hatchback?", "swift"],
-    ["Do you have a BMW?", "showroom"],
-    ["What fuel types are available in Tata Nexon?", "electric"],
-    ["What type of vehicle is Hyundai Creta?", "SUV"]
+    ["What is the price of a strawberry keychain?", "150"],
+    ["Tell me about the watermelon keychain.", "watermelon"],
+    ["Which crochet item costs Rs 120?", "charm"],
+    ["What is the price of the floral hair accessory?", "180"],
+    ["Which items are keychains?", "strawberry"],
+    ["Can I customize the yarn color of a mini crochet charm?", "custom"],
+    ["Which item is a hair accessory?", "floral"],
+    ["Do you sell crochet tote bags?", "diya creations"],
+    ["What colors are available for the floral hair accessory?", "sunflower"],
+    ["Which is the most affordable item in your catalog?", "120"]
 ]
 
 with open("tests.csv", "w", newline="", encoding="utf-8") as file:
@@ -124,6 +132,7 @@ print("tests.csv created successfully.")
 # ==================================================
 # 4. RUN TESTS AND CALCULATE PASS RATE
 # ==================================================
+
 
 def run_tests(chain):
     passed = 0
@@ -162,117 +171,119 @@ def run_tests(chain):
 
     return rate
 
-# ==================================================
-# 5. BASELINE TEST
-# ==================================================
 
-print("\n========== BASELINE TEST ==========")
+if __name__ == "__main__":
+    # ==================================================
+    # 5. BASELINE TEST
+    # ==================================================
 
-chain = create_chain(0.2)
-baseline_rate = run_tests(chain)
+    print("\n========== BASELINE TEST ==========")
 
-# ==================================================
-# 6. IMPROVE: CHANGE ONE PROMPT RULE
-# ==================================================
+    chain = create_chain(0.2)
+    baseline_rate = run_tests(chain)
 
-print("\n========== IMPROVED PROMPT TEST ==========")
+    # ==================================================
+    # 6. IMPROVE: CHANGE ONE PROMPT RULE
+    # ==================================================
 
-IMPROVEMENT = """
-IMPORTANT:
-When a requested car is not in the catalogue,
-clearly include the exact phrase
-'confirm with the showroom'.
-"""
+    print("\n========== IMPROVED PROMPT TEST ==========")
 
-improved_chain = create_chain(
-    temperature=0.2,
-    extra_rule=IMPROVEMENT
-)
+    IMPROVEMENT = """
+    IMPORTANT:
+    When a requested crochet item is not in the catalog,
+    clearly include the exact phrase
+    'confirm with Diya Creations'.
+    """
 
-improved_rate = run_tests(improved_chain)
+    improved_chain = create_chain(
+        temperature=0.2,
+        extra_rule=IMPROVEMENT
+    )
 
-print("\n========== IMPROVEMENT COMPARISON ==========")
-print("Before improvement:", baseline_rate, "%")
-print("After improvement:", improved_rate, "%")
+    improved_rate = run_tests(improved_chain)
 
-if improved_rate > baseline_rate:
-    print("Result: Pass rate increased.")
-elif improved_rate < baseline_rate:
-    print("Result: Pass rate decreased.")
-else:
-    print("Result: Pass rate remained the same.")
+    print("\n========== IMPROVEMENT COMPARISON ==========")
+    print("Before improvement:", baseline_rate, "%")
+    print("After improvement:", improved_rate, "%")
 
-# ==================================================
-# 7. SWITCH: TEMPERATURE = 1.0
-# RUN TESTS TWICE
-# ==================================================
+    if improved_rate > baseline_rate:
+        print("Result: Pass rate increased.")
+    elif improved_rate < baseline_rate:
+        print("Result: Pass rate decreased.")
+    else:
+        print("Result: Pass rate remained the same.")
 
-print("\n========== TEMPERATURE 1.0 - RUN 1 ==========")
+    # ==================================================
+    # 7. SWITCH: TEMPERATURE = 1.0
+    # RUN TESTS TWICE
+    # ==================================================
 
-creative_chain = create_chain(
-    temperature=1.0,
-    extra_rule=IMPROVEMENT
-)
+    print("\n========== TEMPERATURE 1.0 - RUN 1 ==========")
 
-temperature_run1 = run_tests(creative_chain)
+    creative_chain = create_chain(
+        temperature=1.0,
+        extra_rule=IMPROVEMENT
+    )
 
-print("\n========== TEMPERATURE 1.0 - RUN 2 ==========")
+    temperature_run1 = run_tests(creative_chain)
 
-temperature_run2 = run_tests(creative_chain)
+    print("\n========== TEMPERATURE 1.0 - RUN 2 ==========")
 
-print("\n========== TEMPERATURE COMPARISON ==========")
-print("Run 1:", temperature_run1, "%")
-print("Run 2:", temperature_run2, "%")
+    temperature_run2 = run_tests(creative_chain)
 
-# ==================================================
-# 8. AGENT OR NOT?
-# CLASSIFY THREE SHOWROOM JOBS
-# ==================================================
+    print("\n========== TEMPERATURE COMPARISON ==========")
+    print("Run 1:", temperature_run1, "%")
+    print("Run 2:", temperature_run2, "%")
 
-JOBS = {
-    "Calculate the total car price with a fixed discount":
-        "Plain code",
+    # ==================================================
+    # 8. AGENT OR NOT?
+    # CLASSIFY THREE DIYA CREATIONS JOBS
+    # ==================================================
 
-    "Explain the features of Tata Nexon":
-        "One LLM call",
+    JOBS = {
+        "Calculate the total price of 3 strawberry keychains (3 * 150)":
+            "Plain code",
 
-    "Understand customer requirements, look up multiple cars, compare them and recommend a suitable car":
-        "Agent"
-}
+        "Describe the colors and price of the floral hair accessory":
+            "One LLM call",
 
-print("\n========== AGENT OR NOT? ==========")
+        "Understand gift requirements, look up multiple crochet items, check custom color options, and log an order":
+            "Agent"
+    }
 
-for job, category in JOBS.items():
-    print(job, "->", category)
+    print("\n========== AGENT OR NOT? ==========")
 
-# ==================================================
-# 9. INTERACTIVE CAR SHOWROOM CHAT
-# ==================================================
+    for job, category in JOBS.items():
+        print(job, "->", category)
 
-print("\n========== CAR SHOWROOM ASSISTANT ==========")
+    # ==================================================
+    # 9. INTERACTIVE DIYA CREATIONS CHAT
+    # ==================================================
 
-history = []
-chat_chain = create_chain(temperature=0.2, extra_rule=IMPROVEMENT)
+    print("\n========== DIYA CREATIONS ASSISTANT ==========")
 
-while True:
-    user_text = input("\nYou: ")
+    history = []
+    chat_chain = create_chain(temperature=0.2, extra_rule=IMPROVEMENT)
 
-    if user_text.lower().strip() in ("exit", "bye", "quit"):
-        print("Bot: Thank you for visiting our showroom!")
-        break
+    while True:
+        user_text = input("\nYou: ")
 
-    try:
-        answer = chat_chain.invoke({
-            "history": history,
-            "question": user_text
-        })
+        if user_text.lower().strip() in ("exit", "bye", "quit"):
+            print("Assistant: Thank you for visiting Diya Creations!")
+            break
 
-        history.extend([
-            ("human", user_text),
-            ("ai", answer)
-        ])
+        try:
+            answer = chat_chain.invoke({
+                "history": history,
+                "question": user_text
+            })
 
-        print("Assistant:", answer)
+            history.extend([
+                ("human", user_text),
+                ("ai", answer)
+            ])
 
-    except Exception as error:
-        print("Error:", error)
+            print("Assistant:", answer)
+
+        except Exception as error:
+            print("Error:", error)

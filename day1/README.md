@@ -1,7 +1,7 @@
-# Day 1 - Task 1: AI Car Showroom Assistant
+# Day 1 - Task 1: Diya Creations Crochet Shop Assistant
 
 ## Overview
-This task demonstrates setting up a domain-specific conversational assistant using the OpenAI SDK connected to Groq's fast inference endpoint. The assistant represents an **AI Car Showroom Assistant** that guides customers in exploring, comparing, and selecting vehicles while strictly following professional showroom guidelines.
+This task demonstrates setting up a domain-specific conversational assistant using the OpenAI SDK connected to Groq's fast inference endpoint. The assistant represents **Diya Creations**, a handmade crochet shop that guides customers in exploring, comparing, and choosing crochet keychains, charms, and floral hair accessories while following clear shop guidelines.
 
 ---
 
@@ -12,36 +12,35 @@ This task demonstrates setting up a domain-specific conversational assistant usi
 - **Base URL**: `https://api.groq.com/openai/v1`
 - **Model**: `openai/gpt-oss-20b`
 - **Temperature**: `0.2` (focused, accurate, and consistent responses)
-- **API Key**: Retrieved from Google Colab Secrets using `userdata.get("agent1")`
+- **API Key**: Loaded from `.env` / environment variables (`GROQ_API_KEY` or `agent1`), with Google Colab `userdata` fallback.
 
 ### 2. System Prompt Guidelines
-The system prompt establishes the assistant persona and 10 operational rules:
-1. Greet customers politely.
-2. Answer questions about available cars.
-3. Explain car features, specifications, and variants.
-4. Help customers compare different cars.
-5. Recommend cars based on customer requirements.
-6. Keep responses clear and easy to understand.
-7. Never invent vehicle specifications or prices.
-8. If information is unavailable, politely state that confirmation is needed.
-9. Ask relevant questions when additional information is required.
-10. Maintain a professional and friendly conversation.
+The system prompt establishes the **Diya Creations** assistant persona and 10 operational rules:
+1. Greet customers warmly and politely.
+2. Answer questions about available crochet items (keychains, charms, and hair accessories).
+3. Explain product details, yarn color variations, and customization options clearly.
+4. Help customers compare different handmade items.
+5. Recommend crochet items based on customer occasion, budget, and preferences.
+6. Keep explanations simple, friendly, and easy to follow.
+7. Never invent prices, stock counts, or delivery promises.
+8. If any detail is unavailable, politely advise confirming with Diya Creations.
+9. Ask clarifying questions whenever item, color, quantity, or needed-by date is unclear.
+10. Maintain a warm, artisan-friendly, and professional tone.
 
 ### 3. Execution & Token Usage Tracking
-The script sends a customer inquiry (`"Hello! I am looking for a new car."`) and displays the assistant's response along with detailed token consumption metrics (`response.usage`).
+The script sends a customer inquiry (`"Hi! I am looking for cute handmade crochet gift ideas for my friend."`) and displays the assistant's response along with token usage metrics (`response.usage`).
 
 ---
 
 ## Setup & Execution
 
 ### 1. Prerequisites
-In Google Colab or your Python environment:
 ```bash
-pip install -q openai
+pip install -q openai python-dotenv
 ```
 
 ### 2. Configure API Key
-In Google Colab, add your Groq API key under the **Secrets** tab (key icon) with the name `agent1`.
+Set `GROQ_API_KEY` in a `.env` file (or set `agent1` in Google Colab Secrets).
 
 ### 3. Run the Code
 ```bash
@@ -52,13 +51,14 @@ python task1.py
 
 ## Sample Output
 ```text
-Hello and welcome to our showroom! I would be delighted to help you find the perfect car. 
+Hello and welcome to Diya Creations! I would love to help you pick a thoughtful handmade crochet gift for your friend.
 
-To help me narrow down the best options for you, could you share a bit more about what you're looking for? For example:
-- What type of vehicle do you prefer (Hatchback, Sedan, SUV)?
-- What is your approximate budget?
-- What will be the primary usage (daily city commute, family road trips, rough terrain)?
-- Do you have a preferred fuel type (Petrol, Diesel, Electric)?
+We craft cute handmade pieces such as crochet keychains (like strawberry and watermelon designs), mini crochet charms, and floral hair accessories.
 
-Token Usage: CompletionUsage(completion_tokens=112, prompt_tokens=154, total_tokens=266)
+To suggest the best option, could you share:
+- What kind of item your friend might like (keychain, charm, or hair accessory)?
+- Any preferred yarn colors or customization notes?
+- When you need the gift ready by?
+
+Token Usage: CompletionUsage(completion_tokens=98, prompt_tokens=210, total_tokens=308)
 ```
