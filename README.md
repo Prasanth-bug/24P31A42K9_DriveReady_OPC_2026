@@ -2,7 +2,7 @@
 
 Welcome to the **DriveReady OPC 2026** repository for **Agentic AI**.
 
-This repository builds a complete, progressive 7-day Agentic AI project for **Diya Creations**, a handmade crochet studio and stall offering:
+This repository builds a complete, progressive 8-day Agentic AI project for **Diya Creations**, a handmade crochet studio and stall offering:
 - **Strawberry Keychain** (`Rs 150`)
 - **Watermelon Keychain** (`Rs 150`)
 - **Mini Crochet Charm** (`Rs 120`)
@@ -40,6 +40,9 @@ This repository builds a complete, progressive 7-day Agentic AI project for **Di
 │   ├── readme_for_app_py.md     # Documentation for app.py
 │   ├── readme_for_graph_py.md   # Documentation for graph.py
 │   └── readme_for_tools_py.md   # Documentation for tools.py
+├── day8/
+│   ├── task8.py                 # Supervisor multi-agent team (Tools, Agents, StateGraph, CLI & Logging)
+│   └── README.md                # Role cards, shared-state contract, architecture & sign-off tests
 ├── .env.example                 # Template for environment configuration
 ├── .gitignore                   # Standard Python gitignore
 └── README.md                    # Repository overview
@@ -91,6 +94,12 @@ This repository builds a complete, progressive 7-day Agentic AI project for **Di
 - Structured extraction (`CrochetOrder`) with automatic total calculation (`CATALOG[item] * qty` in `Rs`).
 - Human-in-the-loop owner review using LangGraph `interrupt()` and `Command(resume=answer)` with per-order `InMemorySaver` threads.
 - Approved orders persisted to `data/orders.csv`.
+
+### [Day 8 - Multi-Agent Workforce with a Supervisor](./day8)
+- Full **Diya Creations** AI team in [task8.py](./day8/task8.py): **Marketing** (owner social posts), **Sales & Support** (RAG FAQs, pricing, order extraction), and **Operations** (CSV persistence & formatted invoices).
+- Role cards and explicit `TeamState` shared-state contract (`tools → agents → supervisor & graph → CLI`).
+- Supervisor routing using deterministic code rules first and structured `Decision` judgement second, with mandatory `owner_approval` gate before `operations`.
+- Runaway loop protection (`recursion_limit: 15` + `GraphRecursionError`) and file logging (`team.log`).
 
 ---
 
@@ -145,4 +154,8 @@ export GROQ_API_KEY="your_groq_api_key_here"
 - **Day 7**:
   ```bash
   cd day7 && python app.py
+  ```
+- **Day 8**:
+  ```bash
+  cd day8 && python task8.py
   ```
